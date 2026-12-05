@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kas &amp; Santunan — Kas Warga RT 05/01</title>
+  <link rel="stylesheet" href="assets/gaya.css">
+</head>
+<body>
+  <main class="wadah">
+    <header class="kepala">
+      <div>
+        <h1>Kas &amp; Santunan</h1>
+        <p class="subjudul">Saldo kas terhitung otomatis dari catatan masuk dan keluar. Tidak ada saldo yang diketik dengan tangan.</p>
+      </div>
+      <div class="deret">
+        <span class="cip" id="cipPetugas">Petugas</span>
+        <button class="tombol tombol-pucat" id="tombolKeluar" type="button">Keluar</button>
+      </div>
+    </header>
+
+    <nav class="menu-halaman" aria-label="Menu petugas">
+      <a class="tombol tombol-pucat" href="index.html">Data Warga</a>
+      <a class="tombol tombol-pucat" href="tunggakan.html">Tunggakan</a>
+      <a class="tombol aktif" href="kas.html">Kas &amp; Santunan</a>
+      <a class="tombol tombol-pucat" href="publik.html">Papan Publik Warga</a>
+    </nav>
+
+    <div id="pesan"></div>
+
+    <section class="grid-saldo" id="kartuSaldo" aria-label="Saldo kas"></section>
+
+    <div class="grid-dua">
+      <section class="kartu" aria-label="Catat pengeluaran">
+        <h2 style="margin:0 0 10px; font-size:18px;">Catat Pengeluaran</h2>
+        <form id="formPengeluaran">
+          <div class="bidang">
+            <label for="jenisKeluar">Jenis kas</label>
+            <select id="jenisKeluar">
+              <option value="sampah">Kas Iuran Sampah</option>
+              <option value="kematian">Kas Uang Kematian</option>
+            </select>
+          </div>
+          <div class="bidang">
+            <label for="keperluanKeluar">Keperluan</label>
+            <input type="text" id="keperluanKeluar" placeholder="Contoh: beli kantong sampah warga" autocomplete="off">
+          </div>
+          <div class="bidang">
+            <label for="jumlahKeluar">Jumlah (Rp)</label>
+            <input type="number" id="jumlahKeluar" min="1" step="1" placeholder="Contoh: 50000">
+          </div>
+          <div class="bidang">
+            <label for="tanggalKeluar">Tanggal</label>
+            <input type="date" id="tanggalKeluar">
+          </div>
+          <button class="tombol" id="tombolKeluar2" type="submit">Simpan Pengeluaran</button>
+          <p id="catatanKeluar" style="font-size:15px; color:var(--teks-redup); margin:8px 0 0;"></p>
+        </form>
+      </section>
+
+      <section class="kartu" aria-label="Catat santunan">
+        <h2 style="margin:0 0 10px; font-size:18px;">Catat Santunan Kematian</h2>
+        <form id="formSantunan">
+          <div class="bidang">
+            <label for="wargaSantunan">Warga penerima santunan</label>
+            <select id="wargaSantunan"></select>
+          </div>
+          <div class="bidang">
+            <label for="namaMeninggal">Nama yang meninggal dunia</label>
+            <input type="text" id="namaMeninggal" placeholder="Tulis nama almarhum atau almarhumah" autocomplete="off">
+          </div>
+          <div class="bidang">
+            <label for="tanggalSantunan">Tanggal diberikan</label>
+            <input type="date" id="tanggalSantunan">
+          </div>
+          <p style="font-size:15px; margin:0 0 10px;">Jumlah santunan: <strong>Rp1.000.000</strong> dari kas uang kematian.</p>
+          <button class="tombol tombol-kematian" id="tombolSantunan" type="submit">Simpan Santunan</button>
+          <p id="catatanSantunan" style="font-size:15px; color:var(--teks-redup); margin:8px 0 0;"></p>
+        </form>
+      </section>
+    </div>
+
+    <div class="grid-dua">
+      <section class="kartu" aria-label="Catatan pengeluaran">
+        <h2 style="margin:0 0 6px; font-size:18px;">Catatan Pengeluaran</h2>
+        <div id="daftarPengeluaran"></div>
+      </section>
+      <section class="kartu" aria-label="Catatan santunan">
+        <h2 style="margin:0 0 6px; font-size:18px;">Catatan Santunan</h2>
+        <div id="daftarSantunan"></div>
+      </section>
+    </div>
+
+    <p class="kaki">Santunan hanya dicatat oleh petugas uang kematian. Pengeluaran hanya dari kas yang menjadi tanggung jawab akun Bapak/Ibu.</p>
+  </main>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+  <script>
+    if (wajibMasuk()) {
+      var peran = peranPetugas();
+      var jenisPeran = peran === "petugas_sampah" ? "sampah" : peran === "petugas_kematian" ? "kematian" : null;
+      var wadahPesan = document.getElementById("pesan");
+      var wadahSaldo = document.getElementById("kartuSaldo");
+      var jenisKeluar = document.getElementById("jenisKeluar");
+      var tombolSantunan = document.getElementById("tombolSantunan");
+
+      var cip = document.getElementById("cipPetugas");
+      cip.textContent = namaPetugas() + (jenisPeran === "sampah"
+        ? " — Petugas Iuran Sampah"
+        : jenisPeran === "kematian" ? " — Petugas Uang Kematian" : "");
+      if (jenisPeran === "sampah") cip.classList.add("cip-sampah");
+      if (jenisPeran === "kematian") cip.classList.add("cip-kematian");
+
+      document.getElementById("tombolKeluar").addEventListener("click", keluar);
+
+      // Petugas hanya mengeluarkan kasnya sendiri; pilihan lain dikunci.
+      if (jenisPeran) {
+        jenisKeluar.value = jenisPeran;
+        jenisKeluar.querySelectorAll("option").forEach(function (op) {
+          if (op.value !== jenisPeran) op.disabled = true;
+        });
+        document.getElementById("catatanKeluar").textContent = jenisPeran === "sampah"
+          ? "Akun Bapak/Ibu hanya mencatat pengeluaran kas sampah."
+          : "Akun Bapak/Ibu hanya mencatat pengeluaran kas uang kematian.";
+      }
+      // Santunan hanya untuk petugas uang kematian.
+      if (jenisPeran !== "kematian") {
+        tombolSantunan.disabled = true;
+        document.getElementById("catatanSantunan").textContent =
+          "Santunan dicatat oleh petugas uang kematian, jadi formulir ini dikunci untuk akun Bapak/Ibu.";
+      }
+
+      function hariIni() {
+        var d = new Date();
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      }
+      document.getElementById("tanggalKeluar").value = hariIni();
+      document.getElementById("tanggalSantunan").value = hariIni();
+
+      function kartuSaldo(judul, saldo, kelasJudul) {
+        var kartu = document.createElement("section");
+        kartu.className = "kartu kartu-saldo";
+        var h = document.createElement("h2");
+        h.textContent = judul;
+        if (kelasJudul) h.style.color = kelasJudul;
+        var angka = document.createElement("p");
+        angka.className = "saldo-angka";
+        angka.textContent = formatRupiah(saldo.saldo);
+        kartu.appendChild(h);
+        kartu.appendChild(angka);
+        [["Uang masuk", saldo.masuk], ["Pengeluaran", saldo.keluarPengeluaran], ["Santunan", saldo.keluarSantunan]].forEach(function (pasangan) {
+          if (pasangan[0] === "Santunan" && pasangan[1] === 0 && judul === "Kas Iuran Sampah") return;
+          var baris = document.createElement("div");
+          baris.className = "baris-saldo";
+          var nama = document.createElement("span");
+          nama.textContent = pasangan[0];
+          var nilai = document.createElement("span");
+          nilai.className = "nilai";
+          nilai.textContent = formatRupiah(pasangan[1]);
+          baris.appendChild(nama);
+          baris.appendChild(nilai);
+          kartu.appendChild(baris);
+        });
+        return kartu;
+      }
+
+      function barisCatatan(judul, tanggal, nilai) {
+        var baris = document.createElement("div");
+        baris.className = "baris-catatan";
+        var kiri = document.createElement("div");
+        var keperluan = document.createElement("div");
+        keperluan.className = "keperluan";
+        keperluan.textContent = judul;
+        var tgl = document.createElement("div");
+        tgl.className = "tanggal";
+        tgl.textContent = tanggal;
+        kiri.appendChild(keperluan);
+        kiri.appendChild(tgl);
+        var kanan = document.createElement("div");
+        kanan.className = "nilai";
+        kanan.textContent = formatRupiah(nilai);
+        baris.appendChild(kiri);
+        baris.appendChild(kanan);
+        return baris;
+      }
+
+      function gambarSaldo(data) {
+        wadahSaldo.innerHTML = "";
+        wadahSaldo.appendChild(kartuSaldo("Kas Iuran Sampah", data.sampah, "var(--sampah)"));
+        wadahSaldo.appendChild(kartuSaldo("Kas Uang Kematian", data.kematian, "#92400e"));
+        wadahSaldo.appendChild(kartuSaldo("Total Semua Kas", data.total, ""));
+
+        var wadahKeluar = document.getElementById("daftarPengeluaran");
+        wadahKeluar.innerHTML = "";
+        if (!data.pengeluaran.length) {
+          var kosong = document.createElement("p");
+          kosong.style.color = "var(--teks-redup)";
+          kosong.textContent = "Belum ada pengeluaran tercatat.";
+          wadahKeluar.appendChild(kosong);
+        }
+        data.pengeluaran.forEach(function (p) {
+          wadahKeluar.appendChild(barisCatatan(
+            (p.jenisKas === "sampah" ? "Kas sampah — " : "Kas kematian — ") + p.keperluan,
+            p.tanggal, p.jumlah));
+        });
+
+        var wadahSantunan = document.getElementById("daftarSantunan");
+        wadahSantunan.innerHTML = "";
+        if (!data.santunan.length) {
+          var kosong2 = document.createElement("p");
+          kosong2.style.color = "var(--teks-redup)";
+          kosong2.textContent = "Belum ada santunan tercatat.";
+          wadahSantunan.appendChild(kosong2);
+        }
+        data.santunan.forEach(function (s) {
+          wadahSantunan.appendChild(barisCatatan(
+            "Santunan untuk " + s.namaMeninggal, s.tanggalDiberikan, s.jumlah));
+        });
+      }
+
+      function muatSaldo() {
+        apiGet("/kas/saldo")
+          .then(gambarSaldo)
+          .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+      }
+
+      function muatPilihanWarga() {
+        apiGet("/warga")
+          .then(function (data) {
+            var pilih = document.getElementById("wargaSantunan");
+            pilih.innerHTML = "";
+            (data.warga || []).forEach(function (w) {
+              var op = document.createElement("option");
+              op.value = w.id;
+              op.textContent = w.nama + (w.alamat ? " — " + w.alamat : "");
+              pilih.appendChild(op);
+            });
+          })
+          .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+      }
+
+      document.getElementById("formPengeluaran").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var isi = {
+          jenisKas: jenisKeluar.value,
+          keperluan: document.getElementById("keperluanKeluar").value.trim(),
+          jumlah: Number(document.getElementById("jumlahKeluar").value),
+          tanggal: document.getElementById("tanggalKeluar").value || undefined,
+        };
+        if (!isi.keperluan || !(isi.jumlah > 0)) {
+          tampilkanPesan(wadahPesan, "Isi keperluan dan jumlah pengeluaran dulu.", false);
+          return;
+        }
+        apiPost("/pengeluaran", isi)
+          .then(function (data) {
+            tampilkanPesan(wadahPesan, data.pesan || "Pengeluaran tercatat.", true);
+            document.getElementById("keperluanKeluar").value = "";
+            document.getElementById("jumlahKeluar").value = "";
+            muatSaldo();
+          })
+          .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+      });
+
+      document.getElementById("formSantunan").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var isi = {
+          wargaId: document.getElementById("wargaSantunan").value,
+          namaMeninggal: document.getElementById("namaMeninggal").value.trim(),
+          tanggalDiberikan: document.getElementById("tanggalSantunan").value || undefined,
+        };
+        if (!isi.wargaId || !isi.namaMeninggal) {
+          tampilkanPesan(wadahPesan, "Pilih warga penerima dan isi nama yang meninggal dulu.", false);
+          return;
+        }
+        apiPost("/santunan", isi)
+          .then(function (data) {
+            tampilkanPesan(wadahPesan, data.pesan || "Santunan tercatat.", true);
+            document.getElementById("namaMeninggal").value = "";
+            muatSaldo();
+          })
+          .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+      });
+
+      muatSaldo();
+      muatPilihanWarga();
+    }
+  </script>
+</body>
+</html>

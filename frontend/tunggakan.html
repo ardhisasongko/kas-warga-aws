@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tunggakan — Kas Warga RT 05/01</title>
+  <link rel="stylesheet" href="assets/gaya.css">
+</head>
+<body>
+  <main class="wadah">
+    <header class="kepala">
+      <div>
+        <h1>Tunggakan Iuran</h1>
+        <p class="subjudul">Warga yang belum membayar sampai bulan ini, dihitung otomatis dari kewajiban yang masih terbuka.</p>
+      </div>
+      <div class="deret">
+        <span class="cip" id="cipPetugas">Petugas</span>
+        <button class="tombol tombol-pucat" id="tombolKeluar" type="button">Keluar</button>
+      </div>
+    </header>
+
+    <nav class="menu-halaman" aria-label="Menu petugas">
+      <a class="tombol tombol-pucat" href="index.html">Data Warga</a>
+      <a class="tombol aktif" href="tunggakan.html">Tunggakan</a>
+      <a class="tombol tombol-pucat" href="kas.html">Kas &amp; Santunan</a>
+      <a class="tombol tombol-pucat" href="publik.html">Papan Publik Warga</a>
+    </nav>
+
+    <div id="pesan"></div>
+
+    <section class="kartu" id="ringkasanTunggakan" aria-label="Ringkasan tunggakan" style="margin-top:14px;"></section>
+
+    <section class="grid-kartu" id="daftarTunggakan" aria-live="polite"></section>
+
+    <p class="kaki">Tunggakan dihitung dari kewajiban berstatus belum bayar untuk bulan yang sudah lewat dan bulan berjalan.</p>
+  </main>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+  <script>
+    if (wajibMasuk()) {
+      var wadahDaftar = document.getElementById("daftarTunggakan");
+      var wadahPesan = document.getElementById("pesan");
+      var wadahRingkasan = document.getElementById("ringkasanTunggakan");
+      var cip = document.getElementById("cipPetugas");
+      var peran = peranPetugas();
+
+      cip.textContent = namaPetugas() + (peran === "petugas_sampah"
+        ? " — Petugas Iuran Sampah"
+        : peran === "petugas_kematian" ? " — Petugas Uang Kematian" : "");
+      if (peran === "petugas_sampah") cip.classList.add("cip-sampah");
+      if (peran === "petugas_kematian") cip.classList.add("cip-kematian");
+
+      document.getElementById("tombolKeluar").addEventListener("click", keluar);
+
+      function labelBulanTunggakan(periodeList) {
+        return periodeList.map(function (p) {
+          var bagian = p.split("-");
+          return NAMA_BULAN[Number(bagian[1]) - 1] + " " + bagian[0];
+        }).join(", ");
+      }
+
+      function barisJenis(jenis, ringkasan) {
+        var baris = document.createElement("div");
+        baris.className = "ringkasan-baris";
+        var titik = document.createElement("span");
+        titik.className = "titik titik-" + jenis;
+        var teks = document.createElement("span");
+        var nama = jenis === "sampah" ? "Iuran Sampah" : "Uang Kematian";
+        if (ringkasan.jumlahBulan === 0) {
+          teks.textContent = nama + ": tidak ada tunggakan";
+        } else {
+          teks.textContent = nama + ": " + ringkasan.jumlahBulan + " bulan (" +
+            formatRupiah(ringkasan.totalRupiah) + ") — " + labelBulanTunggakan(ringkasan.periode);
+        }
+        baris.appendChild(titik);
+        baris.appendChild(teks);
+        return baris;
+      }
+
+      function gambar(data) {
+        wadahRingkasan.innerHTML = "";
+        var judul = document.createElement("h2");
+        judul.style.margin = "0 0 6px";
+        judul.style.fontSize = "18px";
+        if (data.jumlahWarga === 0) {
+          judul.textContent = "Tidak ada tunggakan. Semua warga sudah membayar sampai bulan ini.";
+        } else {
+          judul.textContent = data.jumlahWarga + " warga masih menunggak, total " +
+            formatRupiah(data.totalSemuaRupiah);
+        }
+        wadahRingkasan.appendChild(judul);
+        var rincian = document.createElement("p");
+        rincian.style.margin = "0";
+        rincian.style.color = "var(--teks-redup)";
+        rincian.textContent = "Iuran sampah " + formatRupiah(data.totalSampahRupiah) +
+          " • Uang kematian " + formatRupiah(data.totalKematianRupiah);
+        wadahRingkasan.appendChild(rincian);
+
+        wadahDaftar.innerHTML = "";
+        (data.daftar || []).forEach(function (b) {
+          var kartu = document.createElement("a");
+          kartu.className = "kartu kartu-warga";
+          kartu.href = "warga.html?id=" + encodeURIComponent(b.warga.id);
+          var nama = document.createElement("h2");
+          nama.textContent = b.warga.nama;
+          var alamat = document.createElement("p");
+          alamat.className = "alamat";
+          alamat.textContent = b.warga.alamat || "";
+          var total = document.createElement("p");
+          total.style.margin = "0 0 4px";
+          total.style.fontWeight = "700";
+          total.textContent = "Total tunggakan " + b.totalBulan + " bulan: " + formatRupiah(b.totalRupiah);
+          kartu.appendChild(nama);
+          kartu.appendChild(alamat);
+          kartu.appendChild(total);
+          kartu.appendChild(barisJenis("sampah", b.sampah));
+          kartu.appendChild(barisJenis("kematian", b.kematian));
+          wadahDaftar.appendChild(kartu);
+        });
+      }
+
+      apiGet("/tunggakan")
+        .then(gambar)
+        .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+    }
+  </script>
+</body>
+</html>

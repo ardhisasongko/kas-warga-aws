@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beranda Petugas — Kas Warga RT 05/01</title>
+  <link rel="stylesheet" href="assets/gaya.css">
+</head>
+<body>
+  <main class="wadah">
+    <header class="kepala">
+      <div>
+        <h1>Beranda Petugas</h1>
+        <p class="subjudul">Kas Warga RT 05/01 · <span id="tanggalHariIni"></span></p>
+      </div>
+      <div class="deret">
+        <span class="cip" id="cipPetugas">Petugas</span>
+        <button class="tombol tombol-pucat" id="tombolKeluar" type="button">Keluar</button>
+      </div>
+    </header>
+
+    <div id="pesan"></div>
+
+    <section class="grid-stat" aria-label="Ringkasan kas">
+      <div class="stat abu">
+        <div class="label">Saldo Gabungan</div>
+        <div class="nilai" id="statSaldo">—</div>
+      </div>
+      <div class="stat toska">
+        <div class="label">Iuran Sampah Masuk</div>
+        <div class="nilai" id="statSampah">—</div>
+      </div>
+      <div class="stat hijau">
+        <div class="label">Uang Kematian Masuk</div>
+        <div class="nilai" id="statKematian">—</div>
+      </div>
+      <div class="stat merah">
+        <div class="label">Warga Menunggak</div>
+        <div class="nilai" id="statMenunggak">—</div>
+      </div>
+    </section>
+
+    <div class="grid-aksi">
+      <section class="aksi sampah" aria-label="Modul iuran sampah">
+        <h2>🗑️ Iuran Sampah — Petugas: Dani</h2>
+        <div class="tombol-grid">
+          <a class="tombol-modul" href="warga.html?jenis=sampah">Catat Bayar</a>
+          <a class="tombol-modul" href="warga.html?jenis=sampah&amp;saring=belum">Penagihan Hari Ini</a>
+          <a class="tombol-modul" href="tunggakan.html">Tunggakan</a>
+          <a class="tombol-modul" href="warga.html?jenis=sampah">Daftar Warga</a>
+        </div>
+      </section>
+      <section class="aksi kematian" aria-label="Modul uang kematian">
+        <h2>🪦 Uang Kematian — Petugas: Eka</h2>
+        <div class="tombol-grid">
+          <a class="tombol-modul" href="warga.html?jenis=kematian">Catat Bayar</a>
+          <a class="tombol-modul" href="warga.html?jenis=kematian&amp;saring=belum">Penagihan Hari Ini</a>
+          <a class="tombol-modul" href="tunggakan.html">Tunggakan</a>
+          <a class="tombol-modul" href="warga.html?jenis=kematian">Daftar Warga</a>
+        </div>
+      </section>
+    </div>
+
+    <div class="grid-bawah">
+      <a class="tombol-besar" href="kas.html">Pengeluaran &amp; Santunan</a>
+      <a class="tombol-besar" href="publik.html">Papan Publik Warga</a>
+    </div>
+
+    <p class="kaki">Kas Warga RT 05/01 — Kampung Ciletuh, Desa Cipayung Girang, Kecamatan Megamendung, Kabupaten Bogor.</p>
+  </main>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+  <script>
+    if (wajibMasuk()) {
+      var wadahPesan = document.getElementById("pesan");
+      var cip = document.getElementById("cipPetugas");
+      var peran = peranPetugas();
+
+      var kini = new Date();
+      document.getElementById("tanggalHariIni").textContent =
+        kini.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+      cip.textContent = namaPetugas() + (peran === "petugas_sampah"
+        ? " — Petugas Iuran Sampah"
+        : peran === "petugas_kematian" ? " — Petugas Uang Kematian" : "");
+      if (peran === "petugas_sampah") cip.classList.add("cip-sampah");
+      if (peran === "petugas_kematian") cip.classList.add("cip-kematian");
+
+      document.getElementById("tombolKeluar").addEventListener("click", keluar);
+
+      apiGet("/kas/saldo")
+        .then(function (data) {
+          document.getElementById("statSaldo").textContent = formatRupiah(data.total.saldo);
+          document.getElementById("statSampah").textContent = formatRupiah(data.sampah.masuk);
+          document.getElementById("statKematian").textContent = formatRupiah(data.kematian.masuk);
+        })
+        .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+
+      apiGet("/tunggakan")
+        .then(function (data) {
+          document.getElementById("statMenunggak").textContent = data.jumlahWarga + " warga";
+        })
+        .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+    }
+  </script>
+</body>
+</html>

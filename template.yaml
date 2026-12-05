@@ -1,0 +1,574 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Kas Warga RT 05/01 Versi AWS — Fase 1 (Fondasi) dan Fase 2 (Kelola Kas).
+  Frontend statis di S3 + CloudFront, API Gateway HTTP API + Lambda TypeScript,
+  DynamoDB, dan login petugas Amazon Cognito. Region sasaran: ap-southeast-3 (Jakarta).
+
+Parameters:
+  CognitoDomainPrefix:
+    Type: String
+    Default: kas-warga-rt5101
+    Description: >
+      Awalan domain halaman masuk Cognito (harus unik di region ini).
+      Ganti bila nama sudah dipakai akun lain.
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 15
+    MemorySize: 256
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        TABEL_WARGA: !Ref WargaTable
+        TABEL_KEWAJIBAN: !Ref KewajibanTable
+        TABEL_PEMBAYARAN: !Ref PembayaranTable
+        TABEL_PENGELUARAN: !Ref PengeluaranTable
+        TABEL_SANTUNAN: !Ref SantunanTable
+        TABEL_PETUGAS: !Ref PetugasTable
+
+Resources:
+  # ---------- Login petugas (Cognito) ----------
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: kas-warga-petugas
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      Schema:
+        - Name: name
+          AttributeDataType: String
+          Mutable: true
+          Required: true
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Ref CognitoDomainPrefix
+      UserPoolId: !Ref UserPool
+
+  KelompokPetugasSampah:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: petugas_sampah
+      UserPoolId: !Ref UserPool
+      Description: Petugas iuran sampah (Bapak Dani)
+
+  KelompokPetugasKematian:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: petugas_kematian
+      UserPoolId: !Ref UserPool
+      Description: Petugas uang kematian (Ibu Eka)
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: kas-warga-web
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs:
+        - http://localhost:8080/callback.html
+      LogoutURLs:
+        - http://localhost:8080/login.html
+      AllowedOAuthFlows:
+        - implicit
+      AllowedOAuthScopes:
+        - openid
+        - email
+        - profile
+      AllowedOAuthFlowsUserPoolClient: true
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  # ---------- Basis data (DynamoDB) ----------
+  PetugasTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: kas-warga-petugas
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  WargaTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: kas-warga-warga
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  KewajibanTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: kas-warga-kewajiban
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+        - AttributeName: wargaId
+          AttributeType: S
+        - AttributeName: periode
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: IndeksWargaKewajiban
+          KeySchema:
+            - AttributeName: wargaId
+              KeyType: HASH
+            - AttributeName: periode
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  PembayaranTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: kas-warga-pembayaran
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  PengeluaranTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: kas-warga-pengeluaran
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  SantunanTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: kas-warga-santunan
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  # ---------- API (HTTP API + JWT authorizer Cognito) ----------
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: Prod
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - content-type
+          - authorization
+      Auth:
+        Authorizers:
+          CognitoAuthorizer:
+            AuthorizationType: JWT
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+              audience:
+                - !Ref UserPoolClient
+        DefaultAuthorizer: CognitoAuthorizer
+
+  # ---------- Lambda per endpoint ----------
+  DaftarWargaFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/daftarWarga.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: daftarWarga.handler
+      Description: GET /warga — daftar warga + ringkasan, dengan pencarian nama
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WargaTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref KewajibanTable
+      Events:
+        DaftarWarga:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /warga
+            Method: GET
+
+  RincianWargaFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/rincianWarga.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: rincianWarga.handler
+      Description: GET /warga/{id}/kewajiban — rincian kewajiban per bulan satu warga
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WargaTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref KewajibanTable
+      Events:
+        RincianWarga:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /warga/{id}/kewajiban
+            Method: GET
+
+  SiapkanKewajibanFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/siapkanKewajiban.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: siapkanKewajiban.handler
+      Description: POST /kewajiban/siapkan — buat kewajiban satu bulan untuk semua warga aktif
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WargaTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref KewajibanTable
+      Events:
+        SiapkanKewajiban:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /kewajiban/siapkan
+            Method: POST
+
+  CatatPembayaranFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/catatPembayaran.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: catatPembayaran.handler
+      Description: POST /pembayaran — catat pembayaran, kewajiban menjadi lunas (peran ditegakkan 403)
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref KewajibanTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PembayaranTable
+      Events:
+        CatatPembayaran:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /pembayaran
+            Method: POST
+
+  # ---------- Fase 2: Kelola Kas ----------
+  TunggakanFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/tunggakan.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: tunggakan.handler
+      Description: GET /tunggakan — daftar tunggakan dari kewajiban terbuka sampai bulan berjalan
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WargaTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref KewajibanTable
+      Events:
+        Tunggakan:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /tunggakan
+            Method: GET
+
+  SaldoKasFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/saldoKas.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: saldoKas.handler
+      Description: GET /kas/saldo — saldo kas terhitung otomatis + daftar catatan keluar
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref PembayaranTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref PengeluaranTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref SantunanTable
+      Events:
+        SaldoKas:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /kas/saldo
+            Method: GET
+
+  CatatPengeluaranFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/catatPengeluaran.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: catatPengeluaran.handler
+      Description: POST /pengeluaran — catat pengeluaran kas (peran ditegakkan 403)
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PengeluaranTable
+      Events:
+        CatatPengeluaran:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /pengeluaran
+            Method: POST
+
+  CatatSantunanFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/catatSantunan.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: catatSantunan.handler
+      Description: POST /santunan — catat santunan kematian Rp1.000.000 (hanya petugas kematian)
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WargaTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SantunanTable
+      Events:
+        CatatSantunan:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /santunan
+            Method: POST
+
+  LaporanPublikFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/laporanPublik.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: laporanPublik.handler
+      Description: GET /publik/laporan — laporan kas gabungan untuk papan publik, hanya baca, tanpa login
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WargaTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref KewajibanTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref PembayaranTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref PengeluaranTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref SantunanTable
+      Events:
+        LaporanPublik:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /publik/laporan
+            Method: GET
+            Auth:
+              Authorizer: NONE
+
+  StatusPublikFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints:
+          - src/handlers/statusPublik.ts
+        External:
+          - "@aws-sdk/*"
+    Properties:
+      CodeUri: backend/
+      Handler: statusPublik.handler
+      Description: GET /publik/warga — status iuran bulan berjalan per warga untuk papan publik (nama + status per modul, tanpa nominal per orang), hanya baca, tanpa login
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref WargaTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref KewajibanTable
+      Events:
+        StatusPublik:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /publik/warga
+            Method: GET
+            Auth:
+              Authorizer: NONE
+
+  # ---------- Frontend statis (S3 + CloudFront) ----------
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub kas-warga-rt5101-web-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  CloudFrontOAC:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: kas-warga-oac
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  FrontendDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        DefaultRootObject: index.html
+        PriceClass: PriceClass_200
+        Origins:
+          - Id: S3Origin
+            DomainName: !GetAtt FrontendBucket.RegionalDomainName
+            OriginAccessControlId: !Ref CloudFrontOAC
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        DefaultCacheBehavior:
+          TargetOriginId: S3Origin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+          CachedMethods:
+            - GET
+            - HEAD
+          Compress: true
+          ForwardedValues:
+            QueryString: false
+            Cookies:
+              Forward: none
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Statement:
+          - Sid: IzinkanCloudFrontMembaca
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub ${FrontendBucket.Arn}/*
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub arn:aws:cloudfront::${AWS::AccountId}:distribution/${FrontendDistribution}
+
+Outputs:
+  ApiUrl:
+    Description: Alamat dasar API (isi ke frontend/assets/config.js sebagai apiBase)
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/Prod
+  UserPoolId:
+    Description: Id Cognito User Pool petugas
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Description: Id Cognito User Pool Client (isi ke config.js sebagai clientId)
+    Value: !Ref UserPoolClient
+  CognitoDomain:
+    Description: Domain halaman masuk Cognito (isi ke config.js sebagai cognitoDomain, tanpa https://)
+    Value: !Sub ${CognitoDomainPrefix}.auth.${AWS::Region}.amazoncognito.com
+  FrontendBucketName:
+    Description: Nama bucket S3 untuk berkas frontend
+    Value: !Ref FrontendBucket
+  CloudFrontDomain:
+    Description: Alamat situs sesudah frontend diunggah (tambah /callback.html dan /login.html ke CallbackURLs/LogoutURLs client Cognito)
+    Value: !GetAtt FrontendDistribution.DomainName
+  CloudFrontDistributionId:
+    Description: Id distribusi CloudFront (untuk invalidasi cache sesudah unggah ulang)
+    Value: !Ref FrontendDistribution

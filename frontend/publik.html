@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Papan Informasi Kas — Warga RT 05/01</title>
+  <link rel="stylesheet" href="assets/gaya.css">
+</head>
+<body>
+  <main class="wadah">
+    <div class="spanduk">
+      <div>
+        <h1>🏘️ Kas Warga RT 05/01</h1>
+        <div class="sub">Papan Informasi Warga · Kampung Ciletuh, Desa Cipayung Girang</div>
+      </div>
+      <span class="pill" id="pillTanggal">Diperbarui: —</span>
+    </div>
+
+    <div id="pesan"></div>
+
+    <section class="grid-stat" aria-label="Ringkasan kas warga">
+      <div class="stat abu">
+        <div class="label">Saldo Kas Gabungan</div>
+        <div class="nilai" id="statSaldo">—</div>
+        <div class="ket">Sampah + Kematian</div>
+      </div>
+      <div class="stat toska">
+        <div class="label">Iuran Sampah Masuk</div>
+        <div class="nilai" id="statSampah">—</div>
+        <div class="ket" id="ketSampah">—</div>
+      </div>
+      <div class="stat hijau">
+        <div class="label">Uang Kematian Masuk</div>
+        <div class="nilai" id="statKematian">—</div>
+        <div class="ket" id="ketKematian">—</div>
+      </div>
+      <div class="stat emas">
+        <div class="label">Pengeluaran</div>
+        <div class="nilai" id="statKeluar">—</div>
+        <div class="ket" id="ketKeluar">—</div>
+      </div>
+    </section>
+
+    <div class="grid-modul">
+      <section class="modul sampah" aria-label="Kemajuan iuran sampah">
+        <h2>🗑️ Iuran Sampah</h2>
+        <div class="bar"><i id="barSampah" style="width:0%"></i></div>
+        <div class="barteks" id="teksSampah">Memuat…</div>
+      </section>
+      <section class="modul kematian" aria-label="Kemajuan uang kematian">
+        <h2>🪦 Uang Kematian</h2>
+        <div class="bar"><i id="barKematian" style="width:0%"></i></div>
+        <div class="barteks" id="teksKematian">Memuat…</div>
+      </section>
+    </div>
+
+    <div class="cari-publik">
+      <input type="search" id="cariWarga" placeholder="🔍 Cari nama warga…" aria-label="Cari nama warga">
+    </div>
+
+    <div class="tabelbungkus">
+      <table class="tabel-warga" aria-label="Status iuran warga bulan berjalan">
+        <thead>
+          <tr>
+            <th style="width:56px;">No</th>
+            <th>Nama Warga</th>
+            <th id="kepalaSampah">Sampah</th>
+            <th id="kepalaKematian">Kematian</th>
+          </tr>
+        </thead>
+        <tbody id="badanTabelWarga">
+          <tr><td colspan="4">Memuat…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid-dua">
+      <section class="bagian bagian-sampah" aria-label="Rincian kas iuran sampah">
+        <h2>Iuran Sampah</h2>
+        <div class="isi" id="laporanSampah"></div>
+      </section>
+      <section class="bagian bagian-kematian" aria-label="Rincian kas uang kematian">
+        <h2>Uang Kematian</h2>
+        <div class="isi" id="laporanKematian"></div>
+      </section>
+    </div>
+
+    <section class="kartu" style="margin-top:14px;" aria-label="Ringkasan kas">
+      <div class="baris-laporan total">
+        <span class="nama">Saldo semua kas saat ini</span>
+        <span class="nilai" id="totalSaldo">Memuat…</span>
+      </div>
+      <div class="baris-laporan">
+        <span class="nama">Jumlah warga terdaftar</span>
+        <span class="nilai" id="jumlahWarga">—</span>
+      </div>
+      <div class="baris-laporan">
+        <span class="nama">Santunan yang sudah diberikan</span>
+        <span class="nilai" id="jumlahSantunan">—</span>
+      </div>
+    </section>
+
+    <p class="kaki">Kas Warga RT 05/01 — Kampung Ciletuh, Desa Cipayung Girang, Kecamatan Megamendung, Kabupaten Bogor. Angka di halaman ini dihitung langsung dari catatan kas petugas.</p>
+  </main>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+  <script>
+    var wadahPesan = document.getElementById("pesan");
+
+    var kini = new Date();
+    document.getElementById("pillTanggal").textContent = "Diperbarui: " +
+      kini.toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+    function barisLaporan(nama, nilai, tebal) {
+      var baris = document.createElement("div");
+      baris.className = "baris-laporan" + (tebal ? " total" : "");
+      var kiri = document.createElement("span");
+      kiri.className = "nama";
+      kiri.textContent = nama;
+      var kanan = document.createElement("span");
+      kanan.className = "nilai";
+      kanan.textContent = nilai;
+      baris.appendChild(kiri);
+      baris.appendChild(kanan);
+      return baris;
+    }
+
+    function gambarJenis(wadah, data, denganSantunan) {
+      wadah.innerHTML = "";
+      wadah.appendChild(barisLaporan("Uang masuk dari iuran warga", formatRupiah(data.masuk)));
+      wadah.appendChild(barisLaporan("Pengeluaran kas", formatRupiah(data.keluarPengeluaran)));
+      if (denganSantunan) {
+        wadah.appendChild(barisLaporan("Santunan yang diberikan", formatRupiah(data.keluarSantunan)));
+      }
+      wadah.appendChild(barisLaporan("Saldo kas", formatRupiah(data.saldo), true));
+      wadah.appendChild(barisLaporan("Kewajiban sudah lunas", data.kewajibanLunas + " bulan"));
+      wadah.appendChild(barisLaporan("Kewajiban belum dibayar", data.kewajibanBelum + " bulan"));
+      wadah.appendChild(barisLaporan("Kewajiban dimaafkan", data.kewajibanDimaafkan + " bulan"));
+    }
+
+    function gambarKemajuan(barId, teksId, ketId, data) {
+      var total = data.kewajibanLunas + data.kewajibanBelum + data.kewajibanDimaafkan;
+      var persen = total > 0 ? Math.round((data.kewajibanLunas / total) * 100) : 0;
+      document.getElementById(barId).style.width = persen + "%";
+      document.getElementById(teksId).textContent = total > 0
+        ? "Kelunasan: " + data.kewajibanLunas + " dari " + total + " kewajiban (" + persen + "%)"
+        : "Belum ada kewajiban tercatat";
+      document.getElementById(ketId).textContent = total > 0
+        ? "Lunas " + data.kewajibanLunas + " dari " + total + " kewajiban"
+        : "Belum ada kewajiban";
+    }
+
+    apiPublikGet("/publik/laporan")
+      .then(function (data) {
+        document.getElementById("statSaldo").textContent = formatRupiah(data.totalSaldo);
+        document.getElementById("statSampah").textContent = formatRupiah(data.sampah.masuk);
+        document.getElementById("statKematian").textContent = formatRupiah(data.kematian.masuk);
+        var totalKeluar = data.sampah.keluarPengeluaran + data.kematian.keluarPengeluaran + data.kematian.keluarSantunan;
+        document.getElementById("statKeluar").textContent = formatRupiah(totalKeluar);
+        document.getElementById("ketKeluar").textContent = "Termasuk santunan " + data.jumlahSantunan + " kali";
+        gambarKemajuan("barSampah", "teksSampah", "ketSampah", data.sampah);
+        gambarKemajuan("barKematian", "teksKematian", "ketKematian", data.kematian);
+        gambarJenis(document.getElementById("laporanSampah"), data.sampah, false);
+        gambarJenis(document.getElementById("laporanKematian"), data.kematian, true);
+        document.getElementById("totalSaldo").textContent = formatRupiah(data.totalSaldo);
+        document.getElementById("jumlahWarga").textContent = data.jumlahWarga + " warga";
+        document.getElementById("jumlahSantunan").textContent = data.jumlahSantunan + " kali";
+      })
+      .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+
+    // Tabel status warga bulan berjalan (nama + status per modul, tanpa nominal).
+    var daftarStatusWarga = [];
+
+    function teksStatusPublik(status) {
+      if (status === "lunas") return "✓ Lunas";
+      if (status === "dimaafkan") return "Dimaafkan";
+      return "Belum";
+    }
+
+    function gambarTabelWarga(kata) {
+      var badan = document.getElementById("badanTabelWarga");
+      badan.innerHTML = "";
+      var cocok = 0;
+      daftarStatusWarga.forEach(function (baris, i) {
+        if (kata && baris.nama.toLowerCase().indexOf(kata) === -1) return;
+        cocok++;
+        var tr = document.createElement("tr");
+        var tdNo = document.createElement("td");
+        tdNo.textContent = i + 1;
+        var tdNama = document.createElement("td");
+        tdNama.textContent = baris.nama;
+        var tdSampah = document.createElement("td");
+        tdSampah.className = "status-" + baris.sampah;
+        tdSampah.textContent = teksStatusPublik(baris.sampah);
+        var tdKematian = document.createElement("td");
+        tdKematian.className = "status-" + baris.kematian;
+        tdKematian.textContent = teksStatusPublik(baris.kematian);
+        tr.appendChild(tdNo);
+        tr.appendChild(tdNama);
+        tr.appendChild(tdSampah);
+        tr.appendChild(tdKematian);
+        badan.appendChild(tr);
+      });
+      if (cocok === 0) {
+        var trKosong = document.createElement("tr");
+        var tdKosong = document.createElement("td");
+        tdKosong.colSpan = 4;
+        tdKosong.textContent = daftarStatusWarga.length === 0
+          ? "Belum ada data warga."
+          : "Tidak ada warga dengan nama itu.";
+        trKosong.appendChild(tdKosong);
+        badan.appendChild(trKosong);
+      }
+    }
+
+    document.getElementById("cariWarga").addEventListener("input", function (e) {
+      gambarTabelWarga(e.target.value.trim().toLowerCase());
+    });
+
+    apiPublikGet("/publik/warga")
+      .then(function (data) {
+        daftarStatusWarga = data.daftar || [];
+        var labelBulan = NAMA_BULAN_PENDEK[data.bulan - 1] || "";
+        document.getElementById("kepalaSampah").textContent = "Sampah " + labelBulan;
+        document.getElementById("kepalaKematian").textContent = "Kematian " + labelBulan;
+        gambarTabelWarga("");
+      })
+      .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+  </script>
+</body>
+</html>

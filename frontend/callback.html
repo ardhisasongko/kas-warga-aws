@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Memproses Masuk — Kas Warga RT 05/01</title>
+  <link rel="stylesheet" href="assets/gaya.css">
+</head>
+<body>
+  <main class="wadah">
+    <div class="kotak-masuk">
+      <div class="kartu">
+        <h1>Sebentar…</h1>
+        <p>Sesi masuk sedang disiapkan.</p>
+      </div>
+    </div>
+  </main>
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+  <script>
+    // Cognito mengembalikan token pada bagian #... alamat ini.
+    var potongan = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    var idToken = potongan.get("id_token");
+    if (idToken) {
+      simpanToken(idToken);
+      window.location.replace("index.html");
+    } else {
+      window.location.replace("login.html?galat=1");
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masuk — Kas Warga RT 05/01</title>
+  <link rel="stylesheet" href="assets/gaya.css">
+</head>
+<body>
+  <main class="wadah">
+    <div class="kotak-masuk">
+      <div class="kartu">
+        <h1>Kas Warga RT 05/01</h1>
+        <p>Iuran sampah dan uang kematian warga Kampung Ciletuh, RT 05/01. Halaman ini khusus petugas.</p>
+        <button class="tombol" id="tombolMasuk" type="button">Masuk dengan Akun Petugas</button>
+        <div id="pesan"></div>
+      </div>
+      <p class="kaki">Warga dapat melihat laporan kas pada papan publik yang dibagikan pengurus RT.</p>
+    </div>
+  </main>
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+  <script>
+    if (sudahMasuk()) {
+      window.location.replace("index.html");
+    }
+    document.getElementById("tombolMasuk").addEventListener("click", function () {
+      window.location.href = alamatMasukCognito();
+    });
+    if (new URLSearchParams(window.location.search).get("galat")) {
+      tampilkanPesan(
+        document.getElementById("pesan"),
+        "Proses masuk belum berhasil. Silakan coba lagi.",
+        false
+      );
+    }
+  </script>
+</body>
+</html>

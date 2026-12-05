@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Catat Bayar — Kas Warga RT 05/01</title>
+  <link rel="stylesheet" href="assets/gaya.css">
+</head>
+<body>
+  <main class="wadah-catat" id="wadahCatat">
+    <header class="kepala-catat">
+      <div>
+        <a class="kembali-beranda" href="index.html">‹ Beranda</a>
+        <h1 id="judulCatat">Catat Bayar</h1>
+        <div class="sub" id="subCatat"></div>
+      </div>
+      <div class="rekap" id="rekapHariIni"></div>
+    </header>
+
+    <div class="strip-penagihan" id="stripPenagihan"></div>
+
+    <div id="pesan"></div>
+
+    <div class="dua-panel">
+      <section class="kartu kolom-daftar" aria-label="Daftar warga">
+        <div class="cari-sticky">
+          <input type="search" id="cari" placeholder="🔍 Cari nama warga…" autocomplete="off" aria-label="Cari nama warga">
+        </div>
+        <div class="deret-siapkan">
+          <button class="tombol tombol-pucat" id="tombolSiapkan" type="button">Siapkan Kewajiban Bulan Ini</button>
+          <span class="info" id="infoSiapkan"></span>
+        </div>
+        <div id="daftarWarga" aria-live="polite"></div>
+      </section>
+
+      <section class="kartu kolom-panel" aria-label="Panel catat pembayaran">
+        <div id="isiPanel">
+          <p class="panel-kosong">Pilih warga dari daftar untuk mencatat pembayaran.</p>
+        </div>
+      </section>
+    </div>
+
+    <p class="kaki">Status lunas hanya muncul dari catatan pembayaran. Tidak ada perubahan status dengan tangan.</p>
+  </main>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/app.js"></script>
+  <script>
+    if (wajibMasuk()) {
+      var params = new URLSearchParams(window.location.search);
+      var peran = peranPetugas();
+      var jenisPeran = peran === "petugas_sampah" ? "sampah" : peran === "petugas_kematian" ? "kematian" : null;
+      var jenis = params.get("jenis") === "kematian" ? "kematian" : params.get("jenis") === "sampah" ? "sampah" : (jenisPeran || "sampah");
+      var saringBelum = params.get("saring") === "belum";
+      var bolehCatat = !jenisPeran || jenisPeran === jenis;
+      var namaModul = jenis === "sampah" ? "Iuran Sampah" : "Uang Kematian";
+
+      var wadah = document.getElementById("wadahCatat");
+      wadah.classList.add(jenis === "sampah" ? "tema-sampah" : "tema-kematian");
+      document.title = "Catat Bayar " + namaModul + " — Kas Warga RT 05/01";
+      document.getElementById("judulCatat").textContent = "Catat Bayar — " + namaModul;
+      document.getElementById("subCatat").textContent = "Petugas: " + namaPetugas() + " · " +
+        new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+      var wadahPesan = document.getElementById("pesan");
+      var wadahDaftar = document.getElementById("daftarWarga");
+      var wadahPanel = document.getElementById("isiPanel");
+      var masukanCari = document.getElementById("cari");
+
+      var dataRincian = null;
+      var idTerpilih = null;
+      var pilihan = {};
+      var jumlahMenunggak = null;
+      var pesanPanelBerikutnya = null;
+
+      // ---------- Catatan sesi "hari ini" (tersimpan selama sesi browser) ----------
+
+      var KUNCI_SESI = "kas_catat_hari_ini";
+
+      function kunciHariIni() {
+        var d = new Date();
+        return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+      }
+
+      function ambilSesi() {
+        var kosong = {
+          tanggal: kunciHariIni(),
+          per: {
+            sampah: { warga: [], catatan: 0, total: 0 },
+            kematian: { warga: [], catatan: 0, total: 0 },
+          },
+          terakhir: null,
+        };
+        try {
+          var s = JSON.parse(sessionStorage.getItem(KUNCI_SESI) || "null");
+          if (s && s.tanggal === kunciHariIni() && s.per) return s;
+        } catch (e) { /* abaikan, pakai sesi kosong */ }
+        return kosong;
+      }
+
+      function simpanSesi(s) {
+        try { sessionStorage.setItem(KUNCI_SESI, JSON.stringify(s)); } catch (e) { /* abaikan */ }
+      }
+
+      function gambarStrip() {
+        var sesi = ambilSesi();
+        var per = sesi.per[jenis];
+        var sudah = per.warga.length;
+        var teks, persen;
+        if (jumlahMenunggak === null) {
+          teks = "Penagihan hari ini: " + sudah + " warga sudah bayar · " + formatRupiah(per.total);
+          persen = sudah > 0 ? 100 : 0;
+        } else {
+          var target = sudah + jumlahMenunggak;
+          if (target === 0) {
+            teks = "Penagihan hari ini: semua warga sudah lunas";
+            persen = 100;
+          } else {
+            teks = "Penagihan hari ini: " + sudah + " dari " + target + " warga sudah bayar";
+            persen = Math.round((sudah / target) * 100);
+          }
+        }
+        var strip = document.getElementById("stripPenagihan");
+        strip.innerHTML = "";
+        var t = document.createElement("div");
+        t.textContent = teks;
+        var bar = document.createElement("div");
+        bar.className = "bar";
+        var isi = document.createElement("i");
+        isi.style.width = persen + "%";
+        bar.appendChild(isi);
+        strip.appendChild(t);
+        strip.appendChild(bar);
+
+        document.getElementById("rekapHariIni").innerHTML =
+          "Terkumpul hari ini <b></b> · " + per.catatan + " catatan<br>" + teks;
+        document.querySelector("#rekapHariIni b").textContent = formatRupiah(per.total);
+      }
+
+      function muatStrip() {
+        apiGet("/tunggakan")
+          .then(function (data) {
+            jumlahMenunggak = (data.daftar || []).filter(function (b) {
+              return b[jenis].jumlahBulan > 0;
+            }).length;
+            gambarStrip();
+          })
+          .catch(function () {
+            jumlahMenunggak = null;
+            gambarStrip();
+          });
+      }
+
+      // ---------- Daftar warga ----------
+
+      function gambarDaftar(daftar) {
+        wadahDaftar.innerHTML = "";
+        var tampil = saringBelum
+          ? daftar.filter(function (w) { return w.ringkasan[jenis].belum > 0; })
+          : daftar;
+        if (!tampil.length) {
+          var kosong = document.createElement("div");
+          kosong.className = "pesan pesan-kosong";
+          kosong.textContent = saringBelum
+            ? "Tidak ada warga yang masih menunggak untuk " + namaModul.toLowerCase() + "."
+            : "Tidak ada warga yang cocok. Coba kata pencarian lain.";
+          wadahDaftar.appendChild(kosong);
+          return;
+        }
+        tampil.forEach(function (w) {
+          var ringkasan = w.ringkasan[jenis];
+          var baris = document.createElement("button");
+          baris.type = "button";
+          baris.className = "baris-w" + (w.id === idTerpilih ? " aktif" : "");
+          var nama = document.createElement("div");
+          nama.className = "nama";
+          var b = document.createElement("b");
+          b.textContent = w.nama;
+          var span = document.createElement("span");
+          if (w.alamat) {
+            span.textContent = w.alamat;
+          } else if (ringkasan.belum > 0) {
+            span.textContent = formatRupiah(ringkasan.totalBelumRupiah) + " belum dibayar";
+          } else if (ringkasan.total > 0) {
+            span.textContent = "Semua bulan lunas";
+          } else {
+            span.textContent = "Belum ada kewajiban";
+          }
+          nama.appendChild(b);
+          nama.appendChild(span);
+          baris.appendChild(nama);
+          if (ringkasan.belum > 0) {
+            var lencana = document.createElement("span");
+            lencana.className = "lencana-kurang";
+            lencana.textContent = "Kurang " + ringkasan.belum + " bln";
+            baris.appendChild(lencana);
+          } else if (ringkasan.total > 0) {
+            var lencana2 = document.createElement("span");
+            lencana2.className = "lencana-penuh";
+            lencana2.textContent = "✓ Lunas";
+            baris.appendChild(lencana2);
+          }
+          var panah = document.createElement("span");
+          panah.className = "panah";
+          panah.textContent = "›";
+          baris.appendChild(panah);
+          baris.addEventListener("click", function () { pilihWarga(w.id); });
+          wadahDaftar.appendChild(baris);
+        });
+      }
+
+      function muatDaftar() {
+        var kata = masukanCari.value.trim();
+        apiGet("/warga" + (kata ? "?q=" + encodeURIComponent(kata) : ""))
+          .then(function (data) { gambarDaftar(data.warga || []); })
+          .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+      }
+
+      var penunda;
+      masukanCari.addEventListener("input", function () {
+        clearTimeout(penunda);
+        penunda = setTimeout(muatDaftar, 250);
+      });
+
+      document.getElementById("tombolSiapkan").addEventListener("click", function () {
+        var kini = new Date();
+        var info = document.getElementById("infoSiapkan");
+        info.textContent = "Menyiapkan…";
+        apiPost("/kewajiban/siapkan", { tahun: kini.getFullYear(), bulan: kini.getMonth() + 1 })
+          .then(function (data) {
+            info.textContent = data.pesan || "Selesai.";
+            muatDaftar();
+            muatStrip();
+            if (idTerpilih) muatRincian(idTerpilih);
+          })
+          .catch(function (err) {
+            info.textContent = "";
+            tampilkanPesan(wadahPesan, err.message, false);
+          });
+      });
+
+      // ---------- Panel catat ----------
+
+      function kewajibanJenis() {
+        if (!dataRincian) return [];
+        return dataRincian.kewajiban.filter(function (k) { return k.jenis === jenis; });
+      }
+
+      function labelSingkat(k, multiTahun) {
+        return NAMA_BULAN_PENDEK[k.bulan - 1] + (multiTahun ? " " + k.tahun : "");
+      }
+
+      function gambarPanel() {
+        wadahPanel.innerHTML = "";
+        if (!dataRincian) {
+          var kosong = document.createElement("p");
+          kosong.className = "panel-kosong";
+          kosong.textContent = "Pilih warga dari daftar untuk mencatat pembayaran.";
+          wadahPanel.appendChild(kosong);
+          return;
+        }
+
+        var kembali = document.createElement("button");
+        kembali.type = "button";
+        kembali.className = "kembali-daftar";
+        kembali.textContent = "‹ Kembali ke daftar";
+        kembali.addEventListener("click", function () { wadah.classList.remove("tampil-panel"); });
+        wadahPanel.appendChild(kembali);
+
+        var judul = document.createElement("h2");
+        judul.textContent = dataRincian.warga.nama;
+        wadahPanel.appendChild(judul);
+
+        var ringkasan = dataRincian.ringkasan[jenis];
+        var sub = document.createElement("div");
+        if (ringkasan.belum > 0) {
+          sub.className = "sub-kurang";
+          sub.textContent = "Kurang " + ringkasan.belum + " bulan · " + formatRupiah(ringkasan.totalBelumRupiah);
+        } else {
+          sub.className = "sub-kurang lunas";
+          sub.textContent = ringkasan.total > 0 ? "Semua bulan lunas" : "Belum ada kewajiban";
+        }
+        wadahPanel.appendChild(sub);
+
+        var wadahPesanPanel = document.createElement("div");
+        wadahPanel.appendChild(wadahPesanPanel);
+        if (pesanPanelBerikutnya) {
+          tampilkanPesan(wadahPesanPanel, pesanPanelBerikutnya.teks, pesanPanelBerikutnya.baik);
+          pesanPanelBerikutnya = null;
+        }
+
+        var daftar = kewajibanJenis();
+        var tahunUnik = [];
+        daftar.forEach(function (k) { if (!tahunUnik.includes(k.tahun)) tahunUnik.push(k.tahun); });
+        var multiTahun = tahunUnik.length > 1;
+
+        var judulPilih = document.createElement("div");
+        judulPilih.className = "judul-kecil";
+        judulPilih.textContent = "PILIH BULAN YANG DIBAYAR";
+        wadahPanel.appendChild(judulPilih);
+
+        if (!daftar.length) {
+          var belumAda = document.createElement("p");
+          belumAda.className = "panel-kosong";
+          belumAda.style.marginTop = "10px";
+          belumAda.textContent = "Belum ada kewajiban. Siapkan kewajiban bulan berjalan dari daftar warga.";
+          wadahPanel.appendChild(belumAda);
+        }
+
+        var tahunBerjalan = null;
+        var wadahCip = null;
+        daftar.forEach(function (k) {
+          if (multiTahun && k.tahun !== tahunBerjalan) {
+            tahunBerjalan = k.tahun;
+            var jt = document.createElement("div");
+            jt.className = "judul-kecil";
+            jt.textContent = "TAHUN " + k.tahun;
+            wadahPanel.appendChild(jt);
+            wadahCip = document.createElement("div");
+            wadahCip.className = "cip-bulan";
+            wadahPanel.appendChild(wadahCip);
+          }
+          if (!wadahCip) {
+            wadahCip = document.createElement("div");
+            wadahCip.className = "cip-bulan";
+            wadahPanel.appendChild(wadahCip);
+          }
+          var cip = document.createElement("button");
+          cip.type = "button";
+          if (k.status === "lunas") {
+            cip.className = "sudah";
+            cip.textContent = NAMA_BULAN_PENDEK[k.bulan - 1] + " ✓";
+            cip.disabled = true;
+          } else if (k.status === "dimaafkan") {
+            cip.className = "dimaafkan";
+            cip.textContent = NAMA_BULAN_PENDEK[k.bulan - 1];
+            cip.title = "Dimaafkan";
+            cip.disabled = true;
+          } else {
+            cip.className = pilihan[k.id] ? "pilih" : "belum";
+            cip.textContent = NAMA_BULAN_PENDEK[k.bulan - 1] + (pilihan[k.id] ? " ✓" : "");
+            if (!bolehCatat) {
+              cip.disabled = true;
+            } else {
+              cip.addEventListener("click", function () {
+                if (pilihan[k.id]) delete pilihan[k.id];
+                else pilihan[k.id] = k;
+                gambarPanel();
+              });
+            }
+          }
+          wadahCip.appendChild(cip);
+        });
+
+        var cepat = document.createElement("div");
+        cepat.className = "cepat";
+        var tombolSemua = document.createElement("button");
+        tombolSemua.type = "button";
+        tombolSemua.textContent = "Pilih Semua Tunggakan";
+        tombolSemua.disabled = !bolehCatat || ringkasan.belum === 0;
+        tombolSemua.addEventListener("click", function () {
+          daftar.forEach(function (k) { if (k.status === "belum") pilihan[k.id] = k; });
+          gambarPanel();
+        });
+        var tombolBersih = document.createElement("button");
+        tombolBersih.type = "button";
+        tombolBersih.textContent = "Bersihkan";
+        tombolBersih.disabled = !bolehCatat;
+        tombolBersih.addEventListener("click", function () {
+          pilihan = {};
+          gambarPanel();
+        });
+        cepat.appendChild(tombolSemua);
+        cepat.appendChild(tombolBersih);
+        wadahPanel.appendChild(cepat);
+
+        // Bar bawah: total otomatis + tombol Catat Lunas
+        var terpilih = daftar.filter(function (k) { return pilihan[k.id]; });
+        var total = terpilih.reduce(function (s, k) { return s + k.jumlah; }, 0);
+        var barBawah = document.createElement("div");
+        barBawah.className = "total-bawah";
+        var teksTotal = document.createElement("div");
+        teksTotal.className = "total-teks";
+        var spanTotal = document.createElement("span");
+        spanTotal.textContent = terpilih.length
+          ? "Total — " + terpilih.length + " bulan (" + terpilih.map(function (k) { return labelSingkat(k, multiTahun); }).join(", ") + ")"
+          : "Total — 0 bulan";
+        var bTotal = document.createElement("b");
+        bTotal.textContent = formatRupiah(total);
+        teksTotal.appendChild(spanTotal);
+        teksTotal.appendChild(bTotal);
+        var tombolCatat = document.createElement("button");
+        tombolCatat.type = "button";
+        tombolCatat.className = "simpan";
+        tombolCatat.textContent = "✓ Catat Lunas";
+        tombolCatat.disabled = !bolehCatat || terpilih.length === 0;
+        tombolCatat.addEventListener("click", function () {
+          catatTerpilih(terpilih, tombolCatat, wadahPesanPanel);
+        });
+        barBawah.appendChild(teksTotal);
+        barBawah.appendChild(tombolCatat);
+        wadahPanel.appendChild(barBawah);
+
+        gambarStripTerakhir(wadahPanel);
+      }
+
+      function gambarStripTerakhir(wadahInduk) {
+        var sesi = ambilSesi();
+        if (!sesi.terakhir || sesi.terakhir.jenis !== jenis) return;
+        var strip = document.createElement("div");
+        strip.className = "strip-terakhir";
+        strip.textContent = "✓ Terakhir dicatat: " + sesi.terakhir.teks;
+        wadahInduk.appendChild(strip);
+      }
+
+      function muatRincian(id) {
+        apiGet("/warga/" + encodeURIComponent(id) + "/kewajiban")
+          .then(function (data) {
+            dataRincian = data;
+            gambarPanel();
+          })
+          .catch(function (err) { tampilkanPesan(wadahPesan, err.message, false); });
+      }
+
+      function pilihWarga(id) {
+        idTerpilih = id;
+        pilihan = {};
+        dataRincian = null;
+        wadah.classList.add("tampil-panel");
+        muatDaftar();
+        muatRincian(id);
+        try {
+          var p = new URLSearchParams(window.location.search);
+          p.set("id", id);
+          history.replaceState(null, "", "warga.html?" + p.toString());
+        } catch (e) { /* abaikan */ }
+      }
+
+      function catatTerpilih(terpilih, tombolCatat, wadahPesanPanel) {
+        tombolCatat.disabled = true;
+        var berhasil = [];
+        var gagal = null;
+        var rantai = Promise.resolve();
+        terpilih.forEach(function (k) {
+          rantai = rantai.then(function () {
+            if (gagal) return;
+            return apiPost("/pembayaran", { kewajibanId: k.id })
+              .then(function () { berhasil.push(k); })
+              .catch(function (err) { gagal = err; });
+          });
+        });
+        rantai.then(function () {
+          if (berhasil.length) {
+            var sesi = ambilSesi();
+            var per = sesi.per[jenis];
+            var totalBatch = berhasil.reduce(function (s, k) { return s + k.jumlah; }, 0);
+            if (!per.warga.includes(idTerpilih)) per.warga.push(idTerpilih);
+            per.catatan += berhasil.length;
+            per.total += totalBatch;
+            var kini = new Date();
+            var jam = String(kini.getHours()).padStart(2, "0") + "." + String(kini.getMinutes()).padStart(2, "0");
+            sesi.terakhir = {
+              jenis: jenis,
+              teks: dataRincian.warga.nama + " · " +
+                berhasil.map(function (k) { return NAMA_BULAN_PENDEK[k.bulan - 1]; }).join(", ") +
+                " · " + formatRupiah(totalBatch) + " · " + jam,
+            };
+            simpanSesi(sesi);
+            berhasil.forEach(function (k) { delete pilihan[k.id]; });
+          }
+          if (gagal) {
+            pesanPanelBerikutnya = {
+              teks: (berhasil.length ? berhasil.length + " bulan tercatat. " : "") + gagal.message,
+              baik: false,
+            };
+          } else {
+            pesanPanelBerikutnya = {
+              teks: "Pembayaran tercatat. " + berhasil.length + " bulan sekarang lunas.",
+              baik: true,
+            };
+          }
+          muatRincian(idTerpilih);
+          muatDaftar();
+          muatStrip();
+        });
+      }
+
+      // ---------- Muat awal ----------
+
+      gambarStrip();
+      muatStrip();
+      muatDaftar();
+      var idAwal = params.get("id");
+      if (idAwal) {
+        idTerpilih = idAwal;
+        wadah.classList.add("tampil-panel");
+        muatRincian(idAwal);
+      }
+    }
+  </script>
+</body>
+</html>
